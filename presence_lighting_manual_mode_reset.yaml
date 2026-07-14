@@ -1,0 +1,108 @@
+blueprint:
+  name: Presence Lighting with Manual Mode Reset
+  description: >-
+    Activates a scene when presence is detected and the selected room mode is
+    automatic. Manual modes remain in control while the room is occupied. Once
+    the room has stayed empty for the configured timeout, the off scenes run
+    and the mode selector resets to its automatic option.
+
+    A separate automation can map non-automatic input_select options to scenes
+    or scripts. The reset prevents a temporary manual mode from persisting
+    after everyone leaves.
+  domain: automation
+  author: Jay Birkett
+  source_url: https://github.com/Two-Waters/ha-blueprint-presence-lighting-manual-mode-reset/blob/main/presence_lighting_manual_mode_reset.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    presence_sensor:
+      name: Presence sensor
+      selector:
+        entity:
+          domain: binary_sensor
+          device_class:
+            - occupancy
+            - motion
+            - presence
+    mode_select:
+      name: Lighting mode selector
+      description: input_select containing the room's automatic and manual modes.
+      selector:
+        entity:
+          domain: input_select
+    auto_option:
+      name: Automatic option name
+      description: Exact input_select option that gives control to presence automation.
+      default: auto
+      selector:
+        text: {}
+    on_scene:
+      name: Occupied scene
+      description: Scene activated when presence begins in automatic mode.
+      selector:
+        entity:
+          domain: scene
+    off_scenes:
+      name: Empty-room scenes
+      description: One or more scenes activated after the room-empty timeout.
+      selector:
+        entity:
+          domain: scene
+          multiple: true
+    empty_minutes:
+      name: Empty-room timeout
+      description: The room must continuously report empty for this long.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 120
+          step: 1
+          unit_of_measurement: minutes
+
+variables:
+  mode_select_entity: !input mode_select
+  auto_option_name: !input auto_option
+
+mode: restart
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input presence_sensor
+    to: "on"
+    id: occupied
+  - trigger: state
+    entity_id: !input presence_sensor
+    to: "off"
+    for:
+      minutes: !input empty_minutes
+    id: empty
+
+conditions: []
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: occupied
+          - condition: template
+            value_template: "{{ states(mode_select_entity) == auto_option_name }}"
+        sequence:
+          - action: scene.turn_on
+            target:
+              entity_id: !input on_scene
+      - conditions:
+          - condition: trigger
+            id: empty
+        sequence:
+          - action: scene.turn_on
+            continue_on_error: true
+            target:
+              entity_id: !input off_scenes
+          - action: input_select.select_option
+            target:
+              entity_id: !input mode_select
+            data:
+              option: "{{ auto_option_name }}"
+
